@@ -1,6 +1,6 @@
 //! The module of `AstPrinter`
 
-use crate::ast::expr::{Expr, ExprBinary, ExprLiteral, ExprType, ExprUnary};
+use crate::ast::expr::{Expr, ExprAs, ExprBinary, ExprLiteral, ExprType, ExprUnary};
 use crate::compiler_data::position::Position;
 
 pub struct AstPrinter {}
@@ -18,6 +18,7 @@ impl AstPrinter {
                 ExprType::Literal(literal) => self.print_expr_literal(&expr.pos, &literal),
                 ExprType::Unary(unary) => self.print_expr_unary(&expr.pos, &unary),
                 ExprType::Binary(binary) => self.print_expr_binary(&expr.pos, &binary),
+                ExprType::As(expr_as) => self.print_expr_as(&expr.pos, &expr_as),
             }
         )
     }
@@ -56,6 +57,19 @@ impl AstPrinter {
             binary.ope,
             self.print_expr(&binary.lhs),
             self.print_expr(&binary.rhs),
+        )
+    }
+
+    #[must_use]
+    fn print_expr_as(&self, pos: &Position, expr_as: &ExprAs) -> String {
+        format!(
+            "{} Expr::As {{\n\
+                lhs: {}\n\
+                typ: {}\n\
+            }}",
+            pos,
+            self.print_expr(&expr_as.lhs),
+            expr_as.typ.name,
         )
     }
 

@@ -34,9 +34,10 @@ impl Display for Token {
 #[derive(Debug)]
 pub enum TokenType {
     Literal(TokenLiteral),
-    Identifier(String),
+    Ident(String),
     Operator(TokenOperator),
     Paren(TokenParen),
+    Keyword(TokenKeyword),
     EOF,
 }
 
@@ -59,6 +60,11 @@ pub enum TokenOperator {
 pub enum TokenParen {
     LeftParen,
     RightParen,
+}
+
+#[derive(Debug)]
+pub enum TokenKeyword {
+    As,
 }
 
 #[derive(Debug)]

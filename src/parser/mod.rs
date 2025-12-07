@@ -6,12 +6,13 @@ use std::collections::HashMap;
 use maplit::hashmap;
 use crate::args::{ArgContext, OptionArg};
 use crate::ast::binary_ope::BinaryOperator;
-use crate::ast::expr::{Expr, ExprBinary, ExprLiteral, ExprType, ExprUnary};
+use crate::ast::expr::{Expr, ExprAs, ExprBinary, ExprLiteral, ExprType, ExprUnary};
 use crate::ast::unary_ope::UnaryOperator;
+use crate::compiler_data::data_type::TypeName;
 use crate::compiler_data::position::Position;
 use crate::compiler_data::value::{Value, ValueFloat, ValueInteger};
 use crate::lexer::context::LexerContext;
-use crate::lexer::token::{Token, TokenFloat, TokenInteger, TokenLiteral, TokenOperator, TokenParen, TokenType};
+use crate::lexer::token::{Token, TokenFloat, TokenInteger, TokenKeyword, TokenLiteral, TokenOperator, TokenParen, TokenType};
 use crate::lexer::Lexer;
 use crate::parser::error::{SyntaxError, SyntaxResultList};
 
@@ -56,10 +57,20 @@ impl<'a> Parser<'a> {
     }
 
     pub fn parse(&mut self) -> SyntaxResultList<Box<Expr>> {
-        self.parse_expression(0)
+        self.parse_expression()
+    }
+    
+    fn parse_expression(&mut self) -> SyntaxResultList<Box<Expr>> {
+        let mut expr = self.parse_expr(0)?;
+        
+        while let TokenType::Keyword(TokenKeyword::As) = self.lexer.peek_token(&self.lexer_ctx)?.token_type {
+            expr = self.parse_expr_as(expr)?;
+        }
+        
+        Ok(expr)
     }
 
-    fn parse_expression(&mut self, last_rbp: u32) -> SyntaxResultList<Box<Expr>> {
+    fn parse_expr(&mut self, last_rbp: u32) -> SyntaxResultList<Box<Expr>> {
         let token = self.lexer.get_token(&self.lexer_ctx)?;
         let mut left = self.parse_expr_nud(&token)?;
 
@@ -75,6 +86,15 @@ impl<'a> Parser<'a> {
                     let pos = current_token.pos.clone();
                     self.lexer.get_token(&self.lexer_ctx)?;
                     left = self.parse_expr_led(&pos, &operator, left, rbp)?;
+                }
+                TokenType::Keyword(TokenKeyword::As) => {
+                    let (lbp, _rbp) = (1000, 1001);
+                    if lbp < last_rbp {
+                        break;
+                    }
+                    let _pos = current_token.pos.clone();
+                    self.lexer.get_token(&self.lexer_ctx)?;
+                    left = self.parse_expr_as(left)?;
                 }
                 _ => return Err(SyntaxError::new(self.lexer.peek_token(&self.lexer_ctx)?.pos.clone(), "Unexpected token in an expression.".to_string()).into()),
             }
@@ -93,7 +113,7 @@ impl<'a> Parser<'a> {
                 })
             })),
             TokenType::Paren(TokenParen::LeftParen) => {
-                let expr = self.parse_expression(0)?;
+                let expr = self.parse_expr(0)?;
                 if !matches!(self.lexer.peek_token(&self.lexer_ctx)?.token_type, TokenType::Paren(TokenParen::RightParen)) {
                     let err_token = self.lexer.get_token(&self.lexer_ctx)?;
                     return Err(SyntaxError::new(err_token.pos.clone(), "Expect ')'.".to_string()).into());
@@ -106,7 +126,7 @@ impl<'a> Parser<'a> {
             }
             TokenType::Operator(TokenOperator::Plus) => {
                 let (lbp, _rbp) = self.precedence[&TokenOperator::Plus];
-                let expr = self.parse_expression(lbp)?;
+                let expr = self.parse_expr(lbp)?;
                 Ok(Box::new(Expr {
                     pos: Position::combine(&token.pos, &expr.pos),
                     expr_type: ExprType::Unary(ExprUnary {
@@ -117,7 +137,7 @@ impl<'a> Parser<'a> {
             }
             TokenType::Operator(TokenOperator::Minus) => {
                 let (lbp, _rbp) = self.precedence[&TokenOperator::Minus];
-                let expr = self.parse_expression(lbp)?;
+                let expr = self.parse_expr(lbp)?;
                 Ok(Box::new(Expr {
                     pos: Position::combine(&token.pos, &expr.pos),
                     expr_type: ExprType::Unary(ExprUnary {
@@ -133,7 +153,7 @@ impl<'a> Parser<'a> {
     fn parse_expr_led(&mut self, _pos: &Position, operator: &TokenOperator, lhs: Box<Expr>, rbp: u32) -> SyntaxResultList<Box<Expr>> {
         match operator {
             TokenOperator::Plus => {
-                let rhs = self.parse_expression(rbp)?;
+                let rhs = self.parse_expr(rbp)?;
                 Ok(Box::new(Expr {
                     pos: Position::combine(&lhs.pos, &rhs.pos),
                     expr_type: ExprType::Binary(ExprBinary {
@@ -144,7 +164,7 @@ impl<'a> Parser<'a> {
                 }))
             }
             TokenOperator::Minus => {
-                let rhs = self.parse_expression(rbp)?;
+                let rhs = self.parse_expr(rbp)?;
                 Ok(Box::new(Expr {
                     pos: Position::combine(&lhs.pos, &rhs.pos),
                     expr_type: ExprType::Binary(ExprBinary {
@@ -155,7 +175,7 @@ impl<'a> Parser<'a> {
                 }))
             }
             TokenOperator::Multiply => {
-                let rhs = self.parse_expression(rbp)?;
+                let rhs = self.parse_expr(rbp)?;
                 Ok(Box::new(Expr {
                     pos: Position::combine(&lhs.pos, &rhs.pos),
                     expr_type: ExprType::Binary(ExprBinary {
@@ -166,7 +186,7 @@ impl<'a> Parser<'a> {
                 }))
             }
             TokenOperator::Divide => {
-                let rhs = self.parse_expression(rbp)?;
+                let rhs = self.parse_expr(rbp)?;
                 Ok(Box::new(Expr {
                     pos: Position::combine(&lhs.pos, &rhs.pos),
                     expr_type: ExprType::Binary(ExprBinary {
@@ -177,7 +197,7 @@ impl<'a> Parser<'a> {
                 }))
             }
             TokenOperator::Power => {
-                let rhs = self.parse_expression(rbp)?;
+                let rhs = self.parse_expr(rbp)?;
                 Ok(Box::new(Expr {
                     pos: Position::combine(&lhs.pos, &rhs.pos),
                     expr_type: ExprType::Binary(ExprBinary {
@@ -188,6 +208,23 @@ impl<'a> Parser<'a> {
                 }))
             }
         }
+    }
+
+    fn parse_expr_as(&mut self, lhs: Box<Expr>) -> SyntaxResultList<Box<Expr>> {
+        let type_token = self.lexer.get_token(&self.lexer_ctx)?;
+        let type_name = if let TokenType::Ident(name) = type_token.token_type {
+            name
+        } else {
+            return Err(SyntaxError::new(type_token.pos, "Expected a type name.".to_string()).into());
+        };
+
+        Ok(Box::new(Expr {
+            pos: Position::combine(&lhs.pos, &type_token.pos),
+            expr_type: ExprType::As(ExprAs {
+                lhs,
+                typ: TypeName::new(type_name, type_token.pos),
+            })
+        }))
     }
 
     fn token_literal_to_value(literal: &TokenLiteral) -> Value {

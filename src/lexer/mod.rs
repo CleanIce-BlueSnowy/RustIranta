@@ -4,7 +4,7 @@ use std::str::FromStr;
 use crate::compiler_data::position::Position;
 use crate::lexer::context::LexerContext;
 use crate::lexer::error::{LexicalError, LexicalResult};
-use crate::lexer::token::{Token, TokenFloat, TokenInteger, TokenLiteral, TokenOperator, TokenParen, TokenType};
+use crate::lexer::token::{Token, TokenFloat, TokenInteger, TokenKeyword, TokenLiteral, TokenOperator, TokenParen, TokenType};
 
 pub mod token;
 pub mod context;
@@ -83,6 +83,7 @@ impl Lexer {
             ')' => Ok(self.make_token(TokenType::Paren(TokenParen::RightParen))),
             '.' => self.scan_number(ctx),
             ch if ch.is_digit(10) => self.scan_number(ctx),
+            ch if ch.is_alphabetic() => self.scan_ident(ctx),
             _ => Err(LexicalError::new(self.get_current_pos(), "Invalid character.".to_string())),
         }
     }
@@ -268,6 +269,29 @@ impl Lexer {
         };
 
         Ok(self.make_token(token_type))
+    }
+
+    fn scan_ident(&mut self, _ctx: &LexerContext) -> LexicalResult<Token> {
+        let start_idx = self.current - 1;
+
+        while self.peek_next().is_alphanumeric() {
+            self.advance();
+        }
+
+        let result = String::from_iter(&self.chars[start_idx..self.current]);
+        
+        if let Some(keyword) = Self::match_keyword(&result) {
+            Ok(self.make_token(TokenType::Keyword(keyword)))
+        } else {
+            Ok(self.make_token(TokenType::Ident(result)))
+        }
+    }
+
+    fn match_keyword(string: &String) -> Option<TokenKeyword> {
+        match string.as_str() {
+            "as" => Some(TokenKeyword::As),
+            _ => None,
+        }
     }
 
     fn make_token(&self, token_type: TokenType) -> Token {

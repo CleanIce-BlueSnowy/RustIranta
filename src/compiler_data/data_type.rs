@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fmt::Display;
 use maplit::hashmap;
+use crate::compiler_data::position::Position;
 
 pub struct TypeInterner {
     type_cnt: u32,
@@ -112,4 +113,19 @@ impl TypeId {
     pub const FLOAT64: Self = Self(12);
 
     const BUILTIN_MAX: u32 = 12;
+}
+
+pub struct TypeName {
+    pub name: String,
+    pub pos: Position,
+}
+
+impl TypeName {
+    #[must_use]
+    pub fn new(name: String, pos: Position) -> Self {
+        Self {
+            name,
+            pos,
+        }
+    }
 }

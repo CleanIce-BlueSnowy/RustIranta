@@ -3,9 +3,9 @@
 mod error;
 
 use crate::ast::binary_ope::BinaryOperator;
-use crate::ast::expr::{Expr, ExprBinary, ExprLiteral, ExprType, ExprUnary};
+use crate::ast::expr::{Expr, ExprAs, ExprBinary, ExprLiteral, ExprType, ExprUnary};
 use crate::compiler::error::{CompileError, CompileResultList};
-use crate::compiler_data::data_type::{TypeId, TypeInterner};
+use crate::compiler_data::data_type::{TypeId, TypeInterner, TypeName};
 use crate::compiler_data::value::{Value, ValueFloat, ValueInteger};
 use inkwell::types::AnyTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum};
@@ -138,6 +138,7 @@ impl<'ctx> Compiler<'ctx> {
             ExprType::Literal(literal) => self.compile_expr_literal(literal),
             ExprType::Unary(unary) => self.compile_expr_unary(expr, unary),
             ExprType::Binary(binary) => self.compile_expr_binary(expr, binary),
+            ExprType::As(expr_as) => self.compile_expr_as(expr, expr_as),
         }
     }
 
@@ -227,6 +228,127 @@ impl<'ctx> Compiler<'ctx> {
                 }
                 BinaryOperator::Power => unimplemented!("Waiting for function support."),
             }
+        }
+    }
+
+    fn compile_expr_as(&self, _expr: &Expr, expr_as: &ExprAs) -> CompileResultList<ExprResult> {
+        let typ = self.compile_type(&expr_as.typ)?;
+
+        let (lhs_ty, lhs_val) = self.compile_expression(&expr_as.lhs)?;
+        match lhs_ty {
+            TypeId::INT8 => {
+                match typ {
+                    TypeId::INT8 | TypeId::UINT8 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_signed_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "sitofp").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_s_extend(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "sext").unwrap().into()))
+                }
+            }
+            TypeId::UINT8 => {
+                match typ {
+                    TypeId::INT8 | TypeId::UINT8 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_unsigned_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "uitofp").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_z_extend(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "zext").unwrap().into()))
+                }
+            }
+            TypeId::INT16 => {
+                match typ {
+                    TypeId::INT16 | TypeId::UINT16 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_signed_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "sitofp").unwrap().into())),
+                    TypeId::INT8 | TypeId::UINT8 => Ok((typ, self.builder.build_int_truncate(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "trunc").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_s_extend(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "sext").unwrap().into()))
+                }
+            }
+            TypeId::UINT16 => {
+                match typ {
+                    TypeId::INT16 | TypeId::UINT16 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_unsigned_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "uitofp").unwrap().into())),
+                    TypeId::INT8 | TypeId::UINT8 => Ok((typ, self.builder.build_int_truncate(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "trunc").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_z_extend(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "zext").unwrap().into()))
+                }
+            }
+            TypeId::INT32 => {
+                match typ {
+                    TypeId::INT32 | TypeId::UINT32 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_signed_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "sitofp").unwrap().into())),
+                    TypeId::INT8 | TypeId::UINT8 | TypeId::INT16 | TypeId::UINT16 => Ok((typ, self.builder.build_int_truncate(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "trunc").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_s_extend(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "sext").unwrap().into()))
+                }
+            }
+            TypeId::UINT32 => {
+                match typ {
+                    TypeId::INT32 | TypeId::UINT32 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_unsigned_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "uitofp").unwrap().into())),
+                    TypeId::INT8 | TypeId::UINT8 | TypeId::INT16 | TypeId::UINT16 => Ok((typ, self.builder.build_int_truncate(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "trunc").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_z_extend(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "zext").unwrap().into()))
+                }
+            }
+            TypeId::INT64 => {
+                match typ {
+                    TypeId::INT64 | TypeId::UINT64 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_signed_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "sitofp").unwrap().into())),
+                    TypeId::INT8 | TypeId::UINT8 | TypeId::INT16 | TypeId::UINT16 | TypeId::INT32 | TypeId::UINT32 => Ok((typ, self.builder.build_int_truncate(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "trunc").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_s_extend(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "sext").unwrap().into()))
+                }
+            }
+            TypeId::UINT64 => {
+                match typ {
+                    TypeId::INT64 | TypeId::UINT64 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_unsigned_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "uitofp").unwrap().into())),
+                    TypeId::INT8 | TypeId::UINT8 | TypeId::INT16 | TypeId::UINT16 | TypeId::INT32 | TypeId::UINT32 => Ok((typ, self.builder.build_int_truncate(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "trunc").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_z_extend(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "zext").unwrap().into()))
+                }
+            }
+            TypeId::INT128 => {
+                match typ {
+                    TypeId::INT128 | TypeId::UINT128 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_signed_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "sitofp").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_truncate(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "trunc").unwrap().into())),
+                }
+            }
+            TypeId::UINT128 => {
+                match typ {
+                    TypeId::INT128 | TypeId::UINT128 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 | TypeId::FLOAT64 => Ok((typ, self.builder.build_unsigned_int_to_float(lhs_val.into_int_value(), self.type_list[&typ].into_float_type(), "uitofp").unwrap().into())),
+                    _ => Ok((typ, self.builder.build_int_truncate(lhs_val.into_int_value(), self.type_list[&typ].into_int_type(), "trunc").unwrap().into())),
+                }
+            }
+            TypeId::FLOAT32 => {
+                match typ {
+                    TypeId::FLOAT32 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT64 => Ok((typ, self.builder.build_float_ext(lhs_val.into_float_value(), self.type_list[&typ].into_float_type(), "fpext").unwrap().into())),
+                    TypeId::INT8 | TypeId::INT16 | TypeId::INT32 | TypeId::INT64 | TypeId::INT128 => Ok((typ, self.builder.build_float_to_signed_int(lhs_val.into_float_value(), self.type_list[&typ].into_int_type(), "fptosi").unwrap().into())),
+                    TypeId::UINT8 | TypeId::UINT16 | TypeId::UINT32 | TypeId::UINT64 | TypeId::UINT128 => Ok((typ, self.builder.build_float_to_unsigned_int(lhs_val.into_float_value(), self.type_list[&typ].into_int_type(), "fptoui").unwrap().into())),
+                    _ => unreachable!(),
+                }
+            }
+            TypeId::FLOAT64 => {
+                match typ {
+                    TypeId::FLOAT64 => Ok((typ, lhs_val)),
+                    TypeId::FLOAT32 => Ok((typ, self.builder.build_float_trunc(lhs_val.into_float_value(), self.type_list[&typ].into_float_type(), "fptrunc").unwrap().into())),
+                    TypeId::INT8 | TypeId::INT16 | TypeId::INT32 | TypeId::INT64 | TypeId::INT128 => Ok((typ, self.builder.build_float_to_signed_int(lhs_val.into_float_value(), self.type_list[&typ].into_int_type(), "fptosi").unwrap().into())),
+                    TypeId::UINT8 | TypeId::UINT16 | TypeId::UINT32 | TypeId::UINT64 | TypeId::UINT128 => Ok((typ, self.builder.build_float_to_unsigned_int(lhs_val.into_float_value(), self.type_list[&typ].into_int_type(), "fptoui").unwrap().into())),
+                    _ => unreachable!(),
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn compile_type(&self, type_name: &TypeName) -> CompileResultList<TypeId> {
+        match type_name.name.as_str() {
+            "int8" => Ok(TypeId::INT8),
+            "uint8" => Ok(TypeId::UINT8),
+            "int16" => Ok(TypeId::INT16),
+            "uint16" => Ok(TypeId::UINT16),
+            "int32" => Ok(TypeId::INT32),
+            "uint32" => Ok(TypeId::UINT32),
+            "int64" => Ok(TypeId::INT64),
+            "uint64" => Ok(TypeId::UINT64),
+            "int128" => Ok(TypeId::INT128),
+            "uint128" => Ok(TypeId::UINT128),
+            "float32" => Ok(TypeId::FLOAT32),
+            "float64" => Ok(TypeId::FLOAT64),
+            _ => Err(CompileError::new(type_name.pos.clone(), "Unknown type.".to_string()).into()),
         }
     }
 }
